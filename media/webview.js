@@ -63,6 +63,22 @@
   }
    
 
+  /** 数据里的 updatedAt 是 UTC ISO 时间，统一换算成北京时间展示。 */
+  function formatBeijingDateTime(value) {
+    if (!value) {
+      return '--';
+    }
+    const date = new Date(value);
+    if (isNaN(date.getTime())) {
+      return String(value);
+    }
+    const b = new Date(date.getTime() + 8 * 3600 * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${b.getUTCFullYear()}-${pad(b.getUTCMonth() + 1)}-${pad(b.getUTCDate())} ${pad(
+      b.getUTCHours()
+    )}:${pad(b.getUTCMinutes())}`;
+  }
+
   function daysBetween(later, earlier) {
     const a = new Date(`${later}T00:00:00`);
     const b = new Date(`${earlier}T00:00:00`);
@@ -192,7 +208,7 @@
       latestBtn.hidden = !latest || state.date === latest;
     }
 
-    $('footer-label').textContent = `共 ${data.total} 条 · 更新于 ${data.updatedAt ? data.updatedAt.replace('T', ' ').slice(0, 16) : '--'}${latest ? ` · 历史共 ${data.dates.length} 天` : ''}`;
+    $('footer-label').textContent = `共 ${data.total} 条 · 更新于 ${formatBeijingDateTime(data.updatedAt)}${latest ? ` · 历史共 ${data.dates.length} 天` : ''}`;
   }
 
   function renderChips() {
@@ -683,6 +699,7 @@
   }
 
   $('btn-refresh').addEventListener('click', () => post({ type: 'refresh' }));
+  $('btn-settings').addEventListener('click', () => post({ type: 'openSettings' }));
 
   document.addEventListener('keydown', (event) => {
     const tag = (event.target.tagName || '').toLowerCase();

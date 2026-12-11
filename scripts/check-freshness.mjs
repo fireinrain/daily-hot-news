@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { beijingDateString } from './lib/beijing-time.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const index = JSON.parse(readFileSync(join(ROOT, 'news', 'index.json'), 'utf8'));
@@ -24,14 +25,9 @@ if (!dates.length) {
   process.exit(1);
 }
 
-function todayString() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 const latest = dates[0];
-const ageMs = Date.parse(`${todayString()}T00:00:00`) - Date.parse(`${latest}T00:00:00`);
+const ageMs =
+  Date.parse(`${beijingDateString()}T00:00:00`) - Date.parse(`${latest}T00:00:00`);
 const ageDays = Math.round(ageMs / 86400000);
 
 console.log(`最新新闻日期：${latest}`);

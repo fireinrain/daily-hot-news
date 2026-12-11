@@ -193,6 +193,11 @@ function broadcast(message: WebviewOutMessage): void {
   void sidebar?.post(message);
 }
 
+/** 打开设置页并过滤到本扩展的配置项，用户在设置页修改后自动保存。 */
+async function openSettings(): Promise<void> {
+  await vscode.commands.executeCommand('workbench.action.openSettings', 'hotNews');
+}
+
 /* ------------------------------------------------------------------ */
 /* 错误处理                                                            */
 /* ------------------------------------------------------------------ */
@@ -288,6 +293,9 @@ class SidebarProvider implements vscode.WebviewViewProvider {
         break;
       case 'openPanel':
         panel?.open();
+        break;
+      case 'openSettings':
+        await openSettings();
         break;
       default:
         break;
@@ -436,6 +444,9 @@ class PanelProvider {
         await copyItem(message.id, message.titleOnly, (text) => {
           void this.post({ type: 'toast', message: text });
         });
+        break;
+      case 'openSettings':
+        await openSettings();
         break;
       default:
         break;

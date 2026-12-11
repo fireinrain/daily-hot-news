@@ -46,6 +46,7 @@ export function buildHtml(
       <div class="topbar-actions">
         <select id="date-select" class="date-select" title="切换日期" hidden></select>
         <button id="btn-latest" class="latest-btn" title="回到最新新闻" hidden>最新</button>
+        <button id="btn-settings" class="icon-btn" title="打开设置" aria-label="打开设置">⚙</button>
         <button id="btn-refresh" class="icon-btn" title="刷新数据" aria-label="刷新数据">⟳</button>
       </div>
     </header>

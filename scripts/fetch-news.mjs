@@ -14,6 +14,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { beijingDateString, beijingTimeString } from './lib/beijing-time.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const NEWS = join(ROOT, 'news');
@@ -28,8 +29,7 @@ const USER_AGENT =
 const args = process.argv.slice(2);
 const dateArg = args.find((a) => a.startsWith('--date='));
 const now = new Date();
-const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-const TARGET_DATE = dateArg ? dateArg.slice('--date='.length) : localDate;
+const TARGET_DATE = dateArg ? dateArg.slice('--date='.length) : beijingDateString(now);
 
 /* ---------------- 通用工具 ---------------- */
 
@@ -99,7 +99,7 @@ function parseDate(value) {
 
 function timeLabel(date, fallback = '00:00') {
   if (!date) return fallback;
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  return beijingTimeString(date);
 }
 
 function keyOf(title) {
@@ -800,8 +800,7 @@ await fill('culture', dedupe([...cnCulture, ...cnDxw]), { tag: '文化' });
 /* ---------------- 近一月回顾：中新网每日归档 ---------------- */
 
 function shiftDate(base, days) {
-  const date = new Date(base.getTime() - days * 86400000);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return beijingDateString(new Date(base.getTime() - days * 86400000));
 }
 
 async function monthlyCandidates() {

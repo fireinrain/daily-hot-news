@@ -128,6 +128,7 @@ export type WebviewInMessage =
   | { type: 'ready' }
   | { type: 'refresh' }
   | { type: 'openPanel' }
+  | { type: 'openSettings' }
   | { type: 'selectDate'; date: string }
   | { type: 'copyItem'; id: string; full?: boolean; titleOnly?: boolean };
 

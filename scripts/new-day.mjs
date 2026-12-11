@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { beijingDateString } from './lib/beijing-time.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const NEWS = join(ROOT, 'news');
@@ -21,24 +22,11 @@ const args = process.argv.slice(2);
 const force = args.includes('--force');
 const dateArg = args.find((a) => a.startsWith('--date='));
 
-function localDateString(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+function isoString(date = new Date()) {
+  return date.toISOString();
 }
 
-function localIsoString(date = new Date()) {
-  const pad = (n) => String(Math.trunc(Math.abs(n))).padStart(2, '0');
-  const offset = -date.getTimezoneOffset();
-  const sign = offset >= 0 ? '+' : '-';
-  return (
-    `${localDateString(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
-    `${sign}${pad(offset / 60)}:${pad(offset % 60)}`
-  );
-}
-
-const date = dateArg ? dateArg.slice('--date='.length) : localDateString();
+const date = dateArg ? dateArg.slice('--date='.length) : beijingDateString();
 
 if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
   console.error(`❌ 日期格式不正确：${date}（应为 YYYY-MM-DD）`);
@@ -240,7 +228,7 @@ for (const cat of index.categories) {
 
 const day = {
   date,
-  updatedAt: localIsoString(),
+  updatedAt: isoString(),
   headline: `（示例）${date} 今日看点：请用一句话概括当天最重要的新闻。`,
   categories,
 };
@@ -264,7 +252,7 @@ if (existing) {
 }
 
 index.days.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-index.updatedAt = localIsoString();
+index.updatedAt = isoString();
 writeFileSync(INDEX_FILE, `${JSON.stringify(index, null, 2)}\n`, 'utf8');
 
 console.log(`✅ 已生成 ${dayFile}`);

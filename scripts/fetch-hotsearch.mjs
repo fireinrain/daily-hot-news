@@ -15,6 +15,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { beijingDateTimeString, beijingTimeString } from './lib/beijing-time.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const INDEX_FILE = join(ROOT, 'news', 'index.json');
@@ -22,16 +23,6 @@ const INDEX = JSON.parse(readFileSync(INDEX_FILE, 'utf8'));
 
 const args = process.argv.slice(2);
 const dateArg = args.find((a) => a.startsWith('--date='));
-
-function localDateString(date = new Date()) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function localTimeString(date = new Date()) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
 
 const dates = [...new Set(INDEX.days.map((d) => d.date))].sort((a, b) => b.localeCompare(a));
 const targetDate = dateArg ? dateArg.slice('--date='.length) : dates[0];
@@ -79,7 +70,7 @@ function toItem(raw, index) {
   const heat = Number(raw.HotValue) || 0;
   const rank = index + 1;
   const label = String(raw.Label || '').trim();
-  const time = localTimeString();
+  const time = beijingTimeString();
   const parts = [`热度 ${heat.toLocaleString('zh-CN')}`, `今日头条热榜第 ${rank} 名`, `抓取于 ${time}`];
   if (label) {
     parts.splice(2, 0, label);
@@ -122,7 +113,7 @@ function toItem(raw, index) {
     writeFileSync(INDEX_FILE, `${JSON.stringify(INDEX, null, 2)}\n`, 'utf8');
 
     console.log(`✅ 已写入 ${items.length} 条真实热搜到 ${entry.file}`);
-    console.log(`   数据源：今日头条热榜，抓取时间：${new Date().toLocaleString()}`);
+    console.log(`   数据源：今日头条热榜，抓取时间（北京时间）：${beijingDateTimeString()}`);
     if (items[0]) {
       console.log(`   榜首：${items[0].title}（热度 ${items[0].heat.toLocaleString('zh-CN')}）`);
     }

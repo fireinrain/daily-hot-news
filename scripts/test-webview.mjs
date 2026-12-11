@@ -57,6 +57,7 @@ function html(mode) {
           <select id="date-select" hidden></select>
           <button id="btn-latest" hidden></button>
           ${mode === 'sidebar' ? '<button id="btn-panel"></button>' : ''}
+          <button id="btn-settings"></button>
           <button id="btn-refresh"></button>
         </div>
       </header>
@@ -196,6 +197,11 @@ console.log('侧边栏模式：');
   check('刷新按钮发送 refresh', () => {
     document.getElementById('btn-refresh').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     assert.equal(posted.at(-1).type, 'refresh');
+  });
+
+  check('设置按钮发送 openSettings', () => {
+    document.getElementById('btn-settings').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    assert.equal(posted.at(-1).type, 'openSettings');
   });
 
 }
