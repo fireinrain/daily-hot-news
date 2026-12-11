@@ -1,9 +1,9 @@
 {
-  "name": "news",
-  "displayName": "每日热点新闻 · 真实版",
+  "name": "news-pro",
+  "displayName": "每日热点新闻PRO",
   "description": "内置每日热点新闻（18 个板块，纯文字，离线可读）：每板块 10 条公开 RSS 真实新闻，摘要 200–400 字并保留原文链接；另有 30 条真实热搜（合并最近 7 天）、历史保留、日期跳转、全球股市与黄金行情表。",
-  "version": "1.7.108",
-  "publisher": "500TSSD",
+  "version": "1.0.0",
+  "publisher": "fireinrain",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
@@ -13,7 +13,6 @@
   ],
   "keywords": [
     "news",
-    "新闻",
     "新闻",
     "热点",
     "每日",
@@ -27,12 +26,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/500T-HardDisk/daily-hot-news.git"
+    "url": "https://github.com/fireinrain/daily-hot-news.git"
   },
   "bugs": {
-    "url": "https://github.com/500T-HardDisk/daily-hot-news/issues"
+    "url": "https://github.com/fireinrain/daily-hot-news/issues"
   },
-  "homepage": "https://github.com/500T-HardDisk/daily-hot-news#readme",
+  "homepage": "https://github.com/fireinrain/daily-hot-news#readme",
   "main": "./out/extension.js",
   "activationEvents": [
     "onView:hotNews.sidebar",
@@ -143,6 +142,35 @@
           "type": "boolean",
           "default": true,
           "description": "是否在状态栏显示“热点 N”入口。"
+        },
+        "hotNews.displayMode": {
+          "type": "string",
+          "enum": [
+            "sidebar",
+            "panel"
+          ],
+          "enumDescriptions": [
+            "点击活动栏图标时在侧边栏展示新闻",
+            "点击活动栏图标时在独立的编辑器面板中展示新闻"
+          ],
+          "default": "sidebar",
+          "description": "点击活动栏图标时，新闻展示在侧边栏还是编辑器面板。"
+        },
+        "hotNews.remoteRepoNewsURL": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "远程新闻仓库地址（GitHub），通过 GitHub API 读取 action 更新好的新闻数据。支持 `https://github.com/owner/repo`、`https://github.com/owner/repo/tree/main/news` 或 `owner/repo`。留空则不使用远程数据。配置后优先级最高，其次是 `hotNews.localDataPath`，最后是插件内置数据。"
+        },
+        "hotNews.githubToken": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "可选的 GitHub API Token，仅当访问远程仓库时遇到 API 请求限额才需要配置。Token 会保存在 VS Code 设置中。"
+        },
+        "hotNews.cacheWindowDays": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "markdownDescription": "远程新闻数据在本地缓存的时间窗口（天）。超过窗口且最久未使用的缓存文件会按 LRU 淘汰；设为 `0` 表示不限制。"
         }
       }
     }

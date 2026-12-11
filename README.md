@@ -220,11 +220,11 @@ node scripts/make-icon.mjs   # 重新生成 icon.png
 
 1. 注册 [Azure DevOps](https://dev.azure.com) 并创建 Personal Access Token（Marketplace → Manage 权限）。
 2. 在 [Marketplace 管理页](https://marketplace.visualstudio.com/manage) 创建 publisher。
-3. 修改 `package.json` 中的 `publisher`、`repository`、`bugs`、`homepage` 为你的真实信息（本项目已配置为 `500TSSD` / `https://github.com/500T-HardDisk/daily-hot-news`）。
+3. 修改 `package.json` 中的 `publisher`、`repository`、`bugs`、`homepage` 为你的真实信息（本项目已配置为 `fireinrain` / `https://github.com/fireinrain/daily-hot-news`）。
 4. 登录并发布：
 
 ```bash
-npx vsce login 500TSSD
+npx vsce login fireinrain
 npx vsce publish
 ```
 

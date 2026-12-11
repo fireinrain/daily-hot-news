@@ -327,6 +327,44 @@ async function check(label, fn) {
     assert.equal(panels.length, 0);
   });
 
+  console.log('\n远程仓库地址：');
+  const { parseRemoteRepoUrl, selectExpiredFiles } = require(path.join(ROOT, 'out', 'remoteNews.js'));
+
+  await check('解析 GitHub 仓库与目录地址', () => {
+    assert.deepEqual(parseRemoteRepoUrl('https://github.com/owner/repo'), {
+      owner: 'owner',
+      repo: 'repo',
+      branch: 'main',
+      path: 'news',
+    });
+    assert.deepEqual(parseRemoteRepoUrl('https://github.com/owner/repo/tree/dev/sub/news'), {
+      owner: 'owner',
+      repo: 'repo',
+      branch: 'dev',
+      path: 'sub/news',
+    });
+    assert.deepEqual(parseRemoteRepoUrl('owner/repo'), {
+      owner: 'owner',
+      repo: 'repo',
+      branch: 'main',
+      path: 'news',
+    });
+    assert.equal(parseRemoteRepoUrl('https://gitlab.com/owner/repo'), undefined);
+  });
+
+  await check('按时间窗口 LRU 淘汰缓存', () => {
+    const now = Date.UTC(2026, 0, 31);
+    const day = 86400000;
+    const files = {
+      'data/old.json': now - 40 * day,
+      'data/mid.json': now - 10 * day,
+      'data/recent.json': now - 2 * day,
+    };
+    assert.deepEqual(selectExpiredFiles(files, 30, now), ['data/old.json']);
+    assert.deepEqual(selectExpiredFiles(files, 5, now), ['data/old.json', 'data/mid.json']);
+    assert.deepEqual(selectExpiredFiles(files, 0, now), []);
+  });
+
   extension.deactivate();
 
   console.log(`\n✅ 扩展宿主测试通过（${passed} 项）`);

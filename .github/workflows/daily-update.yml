@@ -46,8 +46,7 @@ jobs:
         continue-on-error: true
         run: npm run news:hotsearch
 
-      - name: 校验与测试（不阻塞发布）
-        continue-on-error: true
+      - name: 校验与测试
         run: npm test
 
       - name: 提升版本号
@@ -69,8 +68,3 @@ jobs:
           git tag "v${{ steps.version.outputs.version }}" || true
           git push origin HEAD:main || true
           git push origin "v${{ steps.version.outputs.version }}" || true
-
-      - name: 发布到 VS Code Marketplace
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: npx @vscode/vsce publish --no-git-tag-version

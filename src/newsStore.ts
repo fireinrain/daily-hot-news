@@ -1,29 +1,75 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { parseRemoteRepoUrl, RemoteNewsClient } from './remoteNews';
 import { DayFile, NewsIndex } from './types';
 
 const decoder = new TextDecoder('utf-8');
 
+/** 文件不存在（含测试替身抛出的 ENOENT），其它错误应继续向上抛出。 */
+function isFileNotFound(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'FileNotFound' || code === 'ENOENT') {
+    return true;
+  }
+  return (
+    typeof vscode.FileSystemError === 'function' &&
+    error instanceof vscode.FileSystemError &&
+    error.code === 'FileNotFound'
+  );
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * 新闻数据仓库。
  *
- * 默认读取插件安装包内自带的 `news` 目录（离线可用）；
- * 若用户配置了 `hotNews.localDataPath`，则改为读取该本地目录，
- * 方便维护者在仓库中编辑数据后立即预览。
+ * 数据来源按优先级：
+ * 1. `hotNews.remoteRepoNewsURL`：通过 GitHub API 拉取 action 更新好的远程数据；
+ * 2. `hotNews.localDataPath`：本地新闻目录；
+ * 3. 插件安装包内自带的 `news` 目录（离线可用）。
  */
 export class NewsStore {
   private indexCache: NewsIndex | undefined;
   private readonly dayCache = new Map<string, DayFile>();
+  private rootCache: vscode.Uri | undefined;
+  private remote: RemoteNewsClient | undefined;
+  private remoteRoot: vscode.Uri | undefined;
+  private remoteWarningShown = false;
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  private get config(): vscode.WorkspaceConfiguration {
+    return vscode.workspace.getConfiguration('hotNews');
+  }
 
   /** 当前生效的数据根目录（其下应有 index.json 与 data/）。 */
-  get dataRoot(): vscode.Uri {
-    const configured = vscode.workspace
-      .getConfiguration('hotNews')
-      .get<string>('localDataPath', '')
-      .trim();
+  async dataRoot(): Promise<vscode.Uri> {
+    return this.resolveRoot();
+  }
 
+  private async resolveRoot(): Promise<vscode.Uri> {
+    if (this.rootCache) {
+      return this.rootCache;
+    }
+
+    const remoteUrl = this.config.get<string>('remoteRepoNewsURL', '').trim();
+    if (remoteUrl) {
+      const root = await this.tryRemote(remoteUrl);
+      if (root) {
+        this.rootCache = root;
+        this.remoteRoot = root;
+        return root;
+      }
+    }
+
+    this.rootCache = this.localRoot();
+    return this.rootCache;
+  }
+
+  private localRoot(): vscode.Uri {
+    const configured = this.config.get<string>('localDataPath', '').trim();
     if (configured) {
       const folders = vscode.workspace.workspaceFolders;
       const resolved =
@@ -33,20 +79,72 @@ export class NewsStore {
       return vscode.Uri.file(resolved);
     }
 
-    return vscode.Uri.joinPath(this.extensionUri, 'news');
+    return vscode.Uri.joinPath(this.context.extensionUri, 'news');
+  }
+
+  private async tryRemote(url: string): Promise<vscode.Uri | undefined> {
+    const repo = parseRemoteRepoUrl(url);
+    if (!repo) {
+      this.warn(`remoteRepoNewsURL 不是有效的 GitHub 仓库地址：${url}`);
+      return undefined;
+    }
+
+    const cacheRoot = vscode.Uri.joinPath(
+      this.context.globalStorageUri,
+      'remote',
+      `${repo.owner}-${repo.repo}-${repo.branch.replace(/[^\w.-]+/g, '_')}`,
+      ...repo.path.split('/').filter(Boolean)
+    );
+    const token = this.config.get<string>('githubToken', '').trim();
+    const windowDays = this.config.get<number>('cacheWindowDays', 30);
+    const client = new RemoteNewsClient(cacheRoot, repo, token, windowDays);
+
+    try {
+      if (!(await client.syncIndex())) {
+        this.warn(`远程仓库中未找到 ${repo.path ? `${repo.path}/` : ''}index.json`);
+        return undefined;
+      }
+      this.remote = client;
+      return cacheRoot;
+    } catch (error) {
+      this.warn(describeError(error));
+      return undefined;
+    }
+  }
+
+  private warn(message: string): void {
+    if (this.remoteWarningShown) {
+      return;
+    }
+    this.remoteWarningShown = true;
+    void vscode.window.showWarningMessage(`热点新闻：${message}，已改用本地或内置数据。`);
   }
 
   invalidate(): void {
     this.indexCache = undefined;
     this.dayCache.clear();
+    this.rootCache = undefined;
+    this.remote = undefined;
+    this.remoteRoot = undefined;
+    this.remoteWarningShown = false;
   }
 
   private async readJson<T>(uri: vscode.Uri): Promise<T | undefined> {
+    let bytes: Uint8Array;
     try {
-      const bytes = await vscode.workspace.fs.readFile(uri);
+      bytes = await vscode.workspace.fs.readFile(uri);
+    } catch (error) {
+      // 文件不存在是可接受的（调用方会给出默认值），其它错误必须暴露出来。
+      if (isFileNotFound(error)) {
+        return undefined;
+      }
+      throw new Error(`无法读取新闻数据：${uri.fsPath}（${describeError(error)}）`);
+    }
+
+    try {
       return JSON.parse(decoder.decode(bytes)) as T;
-    } catch {
-      return undefined;
+    } catch (error) {
+      throw new Error(`新闻数据不是合法的 JSON：${uri.fsPath}（${describeError(error)}）`);
     }
   }
 
@@ -55,7 +153,8 @@ export class NewsStore {
       return this.indexCache;
     }
 
-    const uri = vscode.Uri.joinPath(this.dataRoot, 'index.json');
+    const root = await this.resolveRoot();
+    const uri = vscode.Uri.joinPath(root, 'index.json');
     const data = await this.readJson<NewsIndex>(uri);
     if (!data || !Array.isArray(data.categories) || !Array.isArray(data.days)) {
       throw new Error(
@@ -81,13 +180,25 @@ export class NewsStore {
       return undefined;
     }
 
-    const data = await this.readJson<DayFile>(
-      vscode.Uri.joinPath(this.dataRoot, entry.file)
-    );
+    const root = await this.resolveRoot();
+    await this.syncRemoteDay(root, entry.file);
+
+    const data = await this.readJson<DayFile>(vscode.Uri.joinPath(root, entry.file));
     if (data) {
       this.dayCache.set(date, data);
     }
     return data;
+  }
+
+  private async syncRemoteDay(root: vscode.Uri, file: string): Promise<void> {
+    if (!this.remote || !this.remoteRoot || root.toString() !== this.remoteRoot.toString()) {
+      return;
+    }
+    try {
+      await this.remote.syncDay(file);
+    } catch (error) {
+      this.warn(describeError(error));
+    }
   }
 
   /** 所有可用日期，按时间倒序（最新在前）。 */
@@ -113,10 +224,14 @@ export class NewsStore {
     if (!entry) {
       return undefined;
     }
-    return vscode.Uri.joinPath(this.dataRoot, entry.file);
+
+    const root = await this.resolveRoot();
+    await this.syncRemoteDay(root, entry.file);
+    return vscode.Uri.joinPath(root, entry.file);
   }
 
-  get indexPath(): vscode.Uri {
-    return vscode.Uri.joinPath(this.dataRoot, 'index.json');
+  async indexPath(): Promise<vscode.Uri> {
+    const root = await this.resolveRoot();
+    return vscode.Uri.joinPath(root, 'index.json');
   }
 }

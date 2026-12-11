@@ -1,0 +1,56 @@
+name: Release VSIX
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: 编译
+        run: npm run compile
+
+      - name: 校验新闻数据
+        run: node scripts/validate-news.mjs --strict
+
+      - name: 运行测试
+        run: |
+          node scripts/test-webview.mjs
+          node scripts/test-host.cjs
+
+      - name: 打包 VSIX
+        run: npm run package
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: '*.vsix'
+          if-no-files-found: error
+
+      - name: 发布 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" ./*.vsix \
+            --title "$GITHUB_REF_NAME" \
+            --notes "VSIX 发布 $GITHUB_REF_NAME" \
+            || gh release upload "$GITHUB_REF_NAME" ./*.vsix --clobber

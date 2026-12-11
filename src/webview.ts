@@ -74,6 +74,59 @@ export function buildHtml(
 </html>`;
 }
 
+/**
+ * 配置为面板模式时，侧边栏只显示提示与「打开面板」按钮，
+ * 避免同一份数据同时出现在侧边栏和面板里。
+ */
+export function buildPanelHintHtml(webview: vscode.Webview): string {
+  const nonce = crypto.randomBytes(16).toString('base64');
+  const csp = [
+    "default-src 'none'",
+    `style-src ${webview.cspSource} 'unsafe-inline'`,
+    `script-src 'nonce-${nonce}'`,
+  ].join('; ');
+
+  return /* html */ `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>今日热点</title>
+  <style>
+    body {
+      font-family: var(--vscode-font-family);
+      color: var(--vscode-foreground);
+      padding: 16px;
+      line-height: 1.6;
+    }
+    p { opacity: .8; }
+    button {
+      font-family: inherit;
+      color: var(--vscode-button-foreground);
+      background: var(--vscode-button-background);
+      border: none;
+      border-radius: 2px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    button:hover { background: var(--vscode-button-hoverBackground); }
+  </style>
+</head>
+<body>
+  <p>新闻已在编辑器面板中打开。</p>
+  <p>面板关闭后，可点击下面的按钮或在活动栏再次点击图标重新打开。</p>
+  <button id="open-panel">打开面板</button>
+  <script nonce="${nonce}">
+    const vscode = acquireVsCodeApi();
+    document.getElementById('open-panel').addEventListener('click', () => {
+      vscode.postMessage({ type: 'openPanel' });
+    });
+  </script>
+</body>
+</html>`;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')

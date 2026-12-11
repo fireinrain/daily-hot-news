@@ -107,7 +107,7 @@ export interface NewsItemView extends NewsItem {
 
 /** 传给 Webview 的完整数据包。 */
 export interface WebviewPayload {
-  mode: 'sidebar';
+  mode: 'sidebar' | 'panel';
   categories: CategoryDef[];
   date: string;
   dates: string[];
@@ -127,6 +127,7 @@ export interface WebviewPayload {
 export type WebviewInMessage =
   | { type: 'ready' }
   | { type: 'refresh' }
+  | { type: 'openPanel' }
   | { type: 'selectDate'; date: string }
   | { type: 'copyItem'; id: string; full?: boolean; titleOnly?: boolean };
 

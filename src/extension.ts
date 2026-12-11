@@ -1,15 +1,34 @@
 import * as vscode from 'vscode';
 import { NewsStore } from './newsStore';
 import { NewsItemView, WebviewInMessage, WebviewOutMessage, WebviewPayload } from './types';
-import { buildHtml } from './webview';
+import { buildHtml, buildPanelHintHtml } from './webview';
 
 const VIEW_ID = 'hotNews.sidebar';
+
+type DisplayMode = 'sidebar' | 'panel';
 
 let extensionContext: vscode.ExtensionContext;
 let store: NewsStore;
 let sidebar: SidebarProvider | undefined;
+let panel: PanelProvider | undefined;
 let output: vscode.OutputChannel;
 let statusBar: vscode.StatusBarItem;
+
+/** 当前配置的展示位置：侧边栏或编辑器面板。 */
+function displayMode(): DisplayMode {
+  return vscode.workspace.getConfiguration('hotNews').get<string>('displayMode', 'sidebar') ===
+    'panel'
+    ? 'panel'
+    : 'sidebar';
+}
+
+/** 命令作用于当前打开的视图：面板优先，否则侧边栏。 */
+function activeHost(): SidebarProvider | PanelProvider | undefined {
+  if (panel && panel.isOpen) {
+    return panel;
+  }
+  return sidebar;
+}
 
 /* ------------------------------------------------------------------ */
 /* 数据加载                                                            */
@@ -17,11 +36,11 @@ let statusBar: vscode.StatusBarItem;
 
 async function loadPayload(
   date: string | undefined,
-  mode: 'sidebar',
+  mode: DisplayMode,
   focusId?: string
 ): Promise<WebviewPayload> {
   const index = await store.index();
-  const dates = [...new Set(index.days.map((d) => d.date))].sort((a, b) => b.localeCompare(a));
+  const dates = await store.dates();
   const target = date && dates.includes(date) ? date : dates[0];
 
   if (!target) {
@@ -33,18 +52,19 @@ async function loadPayload(
   let latestCategories: Record<string, unknown> | undefined;
 
   for (const category of index.categories) {
-    // 热搜：合并最近 7 天的真实快照，按热度排序后取前 30 条
+    // 热搜：从所选日期向前合并 7 天的真实快照，按热度排序后取前 30 条
     if (category.id === 'hotsearch') {
       const merged: NewsItemView[] = [];
       const seen = new Set<string>();
+      const start = Math.max(dates.indexOf(target), 0);
 
-      for (const date of dates.slice(0, 7)) {
-        const snapshot = await store.day(date);
+      for (const snapshotDate of dates.slice(start, start + 7)) {
+        const snapshot = await store.day(snapshotDate);
         const list = snapshot?.categories?.['hotsearch'];
         if (!Array.isArray(list)) {
           continue;
         }
-        list.forEach((item, index) => {
+        list.forEach((item, itemIndex) => {
           const title = typeof item?.title === 'string' ? item.title.trim() : '';
           if (!title || seen.has(title)) {
             return;
@@ -52,10 +72,10 @@ async function loadPayload(
           seen.add(title);
           merged.push({
             ...item,
-            id: `${date}|hotsearch|${index}`,
+            id: `${snapshotDate}|hotsearch|${itemIndex}`,
             categoryId: category.id,
             categoryName: category.name,
-            date,
+            date: snapshotDate,
           });
         });
       }
@@ -63,11 +83,16 @@ async function loadPayload(
       merged
         .sort((a, b) => (b.heat ?? 0) - (a.heat ?? 0))
         .slice(0, 30)
-        .forEach((item) => items.push(item));
+        // 排序、截断之后再生成 id，保证按 id 能重新定位到同一条
+        .forEach((item, rank) => {
+          item.id = `${target}|hotsearch|${rank}`;
+          items.push(item);
+        });
       continue;
     }
 
     let list = day?.categories?.[category.id];
+    let sourceDate = target;
 
     // “近一月回顾”是滚动内容：历史日期没有自己的月度数据时，回退到最新一天
     if (category.id === 'monthly' && (!Array.isArray(list) || list.length === 0)) {
@@ -75,6 +100,8 @@ async function loadPayload(
         latestCategories = (await store.day(dates[0]))?.categories ?? {};
       }
       list = latestCategories?.[category.id] as typeof list;
+      // 内容来自最新一天，日期也如实标注，避免把最新内容记成历史日期
+      sourceDate = dates[0];
     }
 
     if (!Array.isArray(list)) {
@@ -89,7 +116,7 @@ async function loadPayload(
         id: `${target}|${category.id}|${i}`,
         categoryId: category.id,
         categoryName: category.name,
-        date: target,
+        date: sourceDate,
       });
     });
   }
@@ -118,9 +145,14 @@ async function findItemById(id: string): Promise<NewsItemView | undefined> {
   return payload.items.find((item) => item.id === id);
 }
 
-async function copyItem(id: string, titleOnly = false): Promise<void> {
+async function copyItem(
+  id: string,
+  titleOnly = false,
+  notify: (message: string) => void = (message) => broadcast({ type: 'toast', message })
+): Promise<void> {
   const item = await findItemById(id);
   if (!item) {
+    notify('未找到该新闻，请刷新后重试');
     return;
   }
 
@@ -154,7 +186,7 @@ async function copyItem(id: string, titleOnly = false): Promise<void> {
         .join('\n\n');
 
   await vscode.env.clipboard.writeText(text);
-  broadcast({ type: 'toast', message: titleOnly ? '标题已复制' : '全文已复制到剪贴板' });
+  notify(titleOnly ? '标题已复制' : '全文已复制到剪贴板');
 }
 
 function broadcast(message: WebviewOutMessage): void {
@@ -192,6 +224,8 @@ class SidebarProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private date?: string;
   private pending: WebviewOutMessage[] = [];
+  /** 请求序号：只应用最新一次 push 的结果，避免异步返回乱序覆盖界面。 */
+  private requestId = 0;
 
   constructor(private readonly context: vscode.ExtensionContext) {}
 
@@ -201,12 +235,7 @@ class SidebarProvider implements vscode.WebviewViewProvider {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
     };
-    view.webview.html = buildHtml(
-      view.webview,
-      this.context.extensionUri,
-      'sidebar',
-      '今日热点'
-    );
+    this.applyDisplayMode();
 
     view.webview.onDidReceiveMessage((message: WebviewInMessage) => {
       void this.onMessage(message);
@@ -216,6 +245,27 @@ class SidebarProvider implements vscode.WebviewViewProvider {
       // 关闭视图后再次打开，默认回到最新日期
       this.date = undefined;
     });
+    // 面板被关闭后，再次点击活动栏图标可重新打开面板。
+    view.onDidChangeVisibility?.(() => {
+      if (view.visible && displayMode() === 'panel' && !panel?.isOpen) {
+        panel?.open();
+      }
+    });
+
+    if (displayMode() === 'panel') {
+      panel?.open();
+    }
+  }
+
+  /** 按当前配置渲染侧边栏：正常内容，或“已切换到面板”的提示。 */
+  applyDisplayMode(): void {
+    if (!this.view) {
+      return;
+    }
+    this.view.webview.html =
+      displayMode() === 'panel'
+        ? buildPanelHintHtml(this.view.webview)
+        : buildHtml(this.view.webview, this.context.extensionUri, 'sidebar', '今日热点');
   }
 
   private async onMessage(message: WebviewInMessage): Promise<void> {
@@ -236,6 +286,9 @@ class SidebarProvider implements vscode.WebviewViewProvider {
       case 'copyItem':
         await copyItem(message.id, message.titleOnly);
         break;
+      case 'openPanel':
+        panel?.open();
+        break;
       default:
         break;
     }
@@ -245,12 +298,19 @@ class SidebarProvider implements vscode.WebviewViewProvider {
     if (!this.view) {
       return;
     }
+    const requestId = ++this.requestId;
     try {
       const payload = await loadPayload(this.date, 'sidebar', focusId);
+      if (requestId !== this.requestId || !this.view) {
+        return;
+      }
       this.date = payload.date;
       await this.view.webview.postMessage({ type: 'data', payload } satisfies WebviewOutMessage);
       await this.flushPending();
     } catch (error) {
+      if (requestId !== this.requestId) {
+        return;
+      }
       reportError(error);
       await this.post({
         type: 'error',
@@ -305,12 +365,138 @@ class SidebarProvider implements vscode.WebviewViewProvider {
 }
 
 /* ------------------------------------------------------------------ */
+/* 编辑器面板 Webview Panel                                            */
+/* ------------------------------------------------------------------ */
+
+class PanelProvider {
+  private panel?: vscode.WebviewPanel;
+  private date?: string;
+  private requestId = 0;
+
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  get isOpen(): boolean {
+    return this.panel !== undefined;
+  }
+
+  get currentDate(): string | undefined {
+    return this.date;
+  }
+
+  /** 打开或聚焦面板（编辑器中的独立标签页）。 */
+  open(): void {
+    if (this.panel) {
+      this.panel.reveal();
+      return;
+    }
+
+    const panel = vscode.window.createWebviewPanel(
+      'hotNews.panel',
+      '热点新闻',
+      vscode.ViewColumn.Active,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')],
+      }
+    );
+    this.panel = panel;
+    panel.webview.html = buildHtml(panel.webview, this.context.extensionUri, 'panel', '热点头条');
+    panel.webview.onDidReceiveMessage((message: WebviewInMessage) => {
+      void this.onMessage(message);
+    });
+    panel.onDidDispose(() => {
+      this.panel = undefined;
+      this.date = undefined;
+    });
+  }
+
+  dispose(): void {
+    this.panel?.dispose();
+    this.panel = undefined;
+    this.date = undefined;
+  }
+
+  private async onMessage(message: WebviewInMessage): Promise<void> {
+    switch (message.type) {
+      case 'ready':
+        await this.push();
+        break;
+      case 'refresh':
+        store.invalidate();
+        await this.push();
+        await this.post({ type: 'toast', message: '数据已刷新' });
+        void refreshStatusBar();
+        break;
+      case 'selectDate':
+        this.date = message.date;
+        await this.push();
+        break;
+      case 'copyItem':
+        await copyItem(message.id, message.titleOnly, (text) => {
+          void this.post({ type: 'toast', message: text });
+        });
+        break;
+      default:
+        break;
+    }
+  }
+
+  async push(focusId?: string): Promise<void> {
+    if (!this.panel) {
+      return;
+    }
+    const requestId = ++this.requestId;
+    try {
+      const payload = await loadPayload(this.date, 'panel', focusId);
+      if (requestId !== this.requestId || !this.panel) {
+        return;
+      }
+      this.date = payload.date;
+      await this.panel.webview.postMessage({ type: 'data', payload } satisfies WebviewOutMessage);
+    } catch (error) {
+      if (requestId !== this.requestId) {
+        return;
+      }
+      reportError(error);
+      await this.post({
+        type: 'error',
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  async post(message: WebviewOutMessage): Promise<void> {
+    if (this.panel) {
+      await this.panel.webview.postMessage(message);
+    }
+  }
+
+  async selectCategory(categoryId: string): Promise<void> {
+    await this.post({ type: 'setCategory', category: categoryId });
+    this.panel?.reveal();
+  }
+
+  async setQuery(query: string): Promise<void> {
+    await this.post({ type: 'setQuery', query });
+    this.panel?.reveal();
+  }
+
+  async openDate(date: string): Promise<void> {
+    this.date = date;
+    await this.push();
+    this.panel?.reveal();
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* 命令                                                                */
 /* ------------------------------------------------------------------ */
 
 async function pickCategory(): Promise<void> {
   try {
-    const payload = await loadPayload(sidebar?.currentDate, 'sidebar');
+    const host = activeHost();
+    const payload = await loadPayload(host?.currentDate, 'sidebar');
     const counts = new Map<string, number>();
     for (const item of payload.items) {
       counts.set(item.categoryId, (counts.get(item.categoryId) ?? 0) + 1);
@@ -340,7 +526,7 @@ async function pickCategory(): Promise<void> {
     if (!picked) {
       return;
     }
-    await sidebar?.selectCategory(picked.id);
+    await host?.selectCategory(picked.id);
   } catch (error) {
     reportError(error);
   }
@@ -365,7 +551,8 @@ function relativeDateLabel(date: string, latest: string): string {
 /** 日期跳转：默认最新，可查看任一天的历史新闻。 */
 async function pickDate(): Promise<void> {
   try {
-    const payload = await loadPayload(sidebar?.currentDate, 'sidebar');
+    const host = activeHost();
+    const payload = await loadPayload(host?.currentDate, 'sidebar');
     const latest = payload.dates[0];
     if (!latest) {
       return;
@@ -387,7 +574,7 @@ async function pickDate(): Promise<void> {
       return;
     }
 
-    await sidebar?.openDate(picked.date);
+    await host?.openDate(picked.date);
   } catch (error) {
     reportError(error);
   }
@@ -404,7 +591,7 @@ async function searchNews(): Promise<void> {
     return;
   }
 
-  await sidebar?.setQuery(query);
+  await activeHost()?.setQuery(query);
 
   if (query.trim()) {
     void vscode.window.setStatusBarMessage(`热点新闻：正在搜索“${query}”`, 2500);
@@ -413,30 +600,39 @@ async function searchNews(): Promise<void> {
 
 async function openDataFile(): Promise<void> {
   try {
-    const index = await store.index();
-    const dates = [...new Set(index.days.map((d) => d.date))].sort((a, b) => b.localeCompare(a));
+    const dates = await store.dates();
 
-    const picks: Array<vscode.QuickPickItem & { uri?: vscode.Uri }> = [
+    const picks: Array<vscode.QuickPickItem & { date?: string; isIndex?: boolean }> = [
       {
         label: '$(json) index.json',
         description: '分类定义与日期索引',
-        uri: store.indexPath,
+        isIndex: true,
       },
       ...dates.map((date) => ({
         label: `$(calendar) ${date}.json`,
         description: '当日新闻内容',
-        uri: vscode.Uri.joinPath(store.dataRoot, 'data', `${date}.json`),
+        date,
       })),
     ];
 
     const picked = await vscode.window.showQuickPick(picks, {
       placeHolder: '选择要打开的新闻数据文件',
     });
-    if (!picked?.uri) {
+    if (!picked) {
       return;
     }
 
-    const document = await vscode.workspace.openTextDocument(picked.uri);
+    // 远程模式下只按需拉取所选文件，避免一次请求全部日期触发 API 限额。
+    const uri = picked.isIndex
+      ? await store.indexPath()
+      : picked.date
+        ? await store.dayFileUri(picked.date)
+        : undefined;
+    if (!uri) {
+      return;
+    }
+
+    const document = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(document, { preview: false });
   } catch (error) {
     reportError(error);
@@ -454,9 +650,9 @@ async function showAbout(): Promise<void> {
       `分类数量：${index.categories.length} 类`,
       `当日条数：${total} 条`,
       `可用日期：${index.days.length} 天`,
-      `数据目录：${store.dataRoot.fsPath}`,
+      `数据目录：${(await store.dataRoot()).fsPath}`,
       '',
-      '新闻随插件版本内置，升级插件即可获得最新内容；也可配置 hotNews.localDataPath 预览本地数据。',
+      '数据来源优先级：remoteRepoNewsURL（GitHub 远程仓库）→ localDataPath（本地目录）→ 插件内置数据。',
     ].join('\n');
 
     const pick = await vscode.window.showInformationMessage(
@@ -498,15 +694,16 @@ async function refreshStatusBar(): Promise<void> {
 
 export function activate(context: vscode.ExtensionContext): void {
   extensionContext = context;
-  store = new NewsStore(context.extensionUri);
+  store = new NewsStore(context);
   output = vscode.window.createOutputChannel('热点新闻');
   context.subscriptions.push(output);
 
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  statusBar.command = 'hotNews.sidebar.focus';
+  statusBar.command = 'hotNews.focus';
   context.subscriptions.push(statusBar);
 
   sidebar = new SidebarProvider(context);
+  panel = new PanelProvider(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(VIEW_ID, sidebar, {
       webviewOptions: { retainContextWhenHidden: true },
@@ -517,10 +714,18 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('hotNews.selectDate', () => pickDate()),
     vscode.commands.registerCommand('hotNews.selectCategory', () => pickCategory()),
     vscode.commands.registerCommand('hotNews.search', () => searchNews()),
+    vscode.commands.registerCommand('hotNews.focus', () => {
+      if (displayMode() === 'panel') {
+        panel?.open();
+      } else {
+        void vscode.commands.executeCommand(`${VIEW_ID}.focus`);
+      }
+    }),
     vscode.commands.registerCommand('hotNews.refresh', async () => {
+      const host = activeHost();
       store.invalidate();
-      await sidebar?.push();
-      broadcast({ type: 'toast', message: '数据已刷新' });
+      await host?.push();
+      await host?.post({ type: 'toast', message: '数据已刷新' });
       void refreshStatusBar();
       void vscode.window.setStatusBarMessage('热点新闻：数据已刷新', 2000);
     }),
@@ -534,7 +739,14 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       store.invalidate();
-      sidebar?.refresh();
+      if (displayMode() === 'panel') {
+        sidebar?.applyDisplayMode();
+        panel?.open();
+        void panel?.push();
+      } else {
+        panel?.dispose();
+        sidebar?.applyDisplayMode();
+      }
       void refreshStatusBar();
     })
   );
@@ -544,4 +756,5 @@ export function activate(context: vscode.ExtensionContext): void {
 
 export function deactivate(): void {
   sidebar = undefined;
+  panel = undefined;
 }
