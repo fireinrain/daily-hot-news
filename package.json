@@ -2,7 +2,7 @@
   "name": "news-pro",
   "displayName": "每日热点新闻PRO",
   "description": "内置每日热点新闻（18 个板块，纯文字，离线可读）：每板块 10 条公开 RSS 真实新闻，摘要 200–400 字并保留原文链接；另有 30 条真实热搜（合并最近 7 天）、历史保留、日期跳转、全球股市与黄金行情表。",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "fireinrain",
   "license": "MIT",
   "engines": {
@@ -122,11 +122,13 @@
       "title": "热点新闻",
       "properties": {
         "hotNews.defaultCategory": {
+          "order": 2,
           "type": "string",
           "default": "all",
           "description": "打开视图时默认选中的分类 id（all 表示全部）。分类 id 见 news/index.json。"
         },
         "hotNews.summaryLines": {
+          "order": 8,
           "type": "number",
           "default": 2,
           "minimum": 0,
@@ -134,16 +136,19 @@
           "description": "列表中每条新闻摘要显示的最大行数（0 表示不显示摘要）。"
         },
         "hotNews.localDataPath": {
+          "order": 4,
           "type": "string",
           "default": "",
           "description": "可选的本地新闻数据目录（绝对路径或工作区相对路径）。留空则使用插件自带的 news 目录。维护新闻时可指向仓库中的 news 目录进行预览。"
         },
         "hotNews.showStatusBar": {
+          "order": 7,
           "type": "boolean",
           "default": true,
           "description": "是否在状态栏显示“热点 N”入口。"
         },
         "hotNews.displayMode": {
+          "order": 3,
           "type": "string",
           "enum": [
             "sidebar",
@@ -157,16 +162,19 @@
           "description": "点击活动栏图标时，新闻展示在侧边栏还是编辑器面板。"
         },
         "hotNews.remoteRepoNewsURL": {
+          "order": 5,
           "type": "string",
           "default": "",
           "markdownDescription": "远程新闻仓库地址（GitHub），通过 GitHub API 读取 action 更新好的新闻数据。支持 `https://github.com/owner/repo`、`https://github.com/owner/repo/tree/main/news` 或 `owner/repo`。留空则不使用远程数据。配置后优先级最高，其次是 `hotNews.localDataPath`，最后是插件内置数据。"
         },
         "hotNews.githubToken": {
+          "order": 6,
           "type": "string",
           "default": "",
           "markdownDescription": "可选的 GitHub API Token，仅当访问远程仓库时遇到 API 请求限额才需要配置。Token 会保存在 VS Code 设置中。"
         },
         "hotNews.cacheWindowDays": {
+          "order": 1,
           "type": "number",
           "default": 30,
           "minimum": 0,

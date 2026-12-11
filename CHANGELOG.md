@@ -2,6 +2,24 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本。
 
+> 本仓库 fork 自 [500T-HardDisk/daily-hot-news](https://github.com/500T-HardDisk/daily-hot-news)。自 v1.0.0 起由 fireinrain 维护并重新从 1.0.0 编号；下方 1.7.x 及更早的记录来自上游项目。
+
+## [1.0.2] - 2026-12-11
+
+### 新增
+
+- 支持 `hotNews.remoteRepoNewsURL`，通过 GitHub API 读取远程仓库中由 Actions 更新的新闻数据。
+- 新增 `hotNews.githubToken`，用于应对 GitHub API 请求限额。
+- 新增 `hotNews.cacheWindowDays`，远程缓存按时间窗口做 LRU 淘汰。
+- 新增 `hotNews.displayMode`，可在侧边栏或独立编辑器面板中展示新闻。
+- Webview 顶部新增设置按钮，直接打开本扩展的设置。
+- 新增 `release-vsix.yml`：推送 `v*` 标签时自动打包 VSIX 并创建 GitHub Release。
+
+### 变更
+
+- 新闻日期、抓取时间与界面更新时间统一按北京时间（UTC+8）展示，不再依赖运行机器的本地时区。
+- 完善 README 文档，并补充对上游仓库与公开数据来源的致谢。
+
 ## [1.7.1] - 2026-11-03
 
 ### 变更
