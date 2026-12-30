@@ -4,6 +4,18 @@
 
 > 本仓库 fork 自 [500T-HardDisk/daily-hot-news](https://github.com/500T-HardDisk/daily-hot-news)。自 v1.0.0 起由 fireinrain 维护并重新从 1.0.0 编号；下方 1.7.x 及更早的记录来自上游项目。
 
+## [1.0.75] - 2026-12-30
+
+### 修复
+
+- 修复 `Daily news auto update` 工作流中 `scripts/test-host.cjs` 的失败：新闻与热搜曾按不同口径决定“最新一天”，当抓取失败把旧快照挂到当天日期时，最近 7 天热搜快照会出现跨天重复标题，合并后的 Top 30 排名断言随之失败。
+- `daily-update.yml` 新增“计算本次更新日期”步骤，`news:fetch` 与 `news:hotsearch` 统一使用同一个北京时间日期，避免两步落到不同日期。
+- `scripts/fetch-hotsearch.mjs` 不再默认取 `index.json` 中“时间上最新”的日期，改为与 `news:fetch` 一致使用北京时间当天；当天数据文件缺失时直接失败，并提示先运行 `npm run news:fetch`。
+
+### 变更
+
+- `daily-update.yml` 的 `npm` 缓存已显式绑定 `package-lock.json`，避免缓存键随目录变化失效。
+
 ## [1.0.2] - 2026-12-11
 
 ### 新增
