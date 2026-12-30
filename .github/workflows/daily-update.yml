@@ -35,16 +35,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - run: npm ci
 
+      - name: 计算本次更新日期
+        id: target
+        run: echo "date=$(TZ=Asia/Shanghai date +%F)" >> "$GITHUB_OUTPUT"
+
       - name: 抓取新闻
         continue-on-error: true
-        run: npm run news:fetch
+        run: node scripts/fetch-news.mjs --date=${{ steps.target.outputs.date }}
 
       - name: 抓取热搜
         continue-on-error: true
-        run: npm run news:hotsearch
+        run: node scripts/fetch-hotsearch.mjs --date=${{ steps.target.outputs.date }}
 
       - name: 校验与测试
         run: npm test

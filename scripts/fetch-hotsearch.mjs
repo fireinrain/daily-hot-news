@@ -11,11 +11,18 @@
  * 用法：
  *   node scripts/fetch-hotsearch.mjs
  *   node scripts/fetch-hotsearch.mjs --date=2026-11-03
+ *
+ * 不传 --date 时使用北京时间当天；当天尚未生成数据文件时直接失败并提示
+ * 先运行 news:fetch，避免在抓取新闻失败时把热搜写到前一天旧快照上。
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beijingDateTimeString, beijingTimeString } from './lib/beijing-time.mjs';
+import {
+  beijingDateString,
+  beijingDateTimeString,
+  beijingTimeString,
+} from './lib/beijing-time.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const INDEX_FILE = join(ROOT, 'news', 'index.json');
@@ -24,8 +31,7 @@ const INDEX = JSON.parse(readFileSync(INDEX_FILE, 'utf8'));
 const args = process.argv.slice(2);
 const dateArg = args.find((a) => a.startsWith('--date='));
 
-const dates = [...new Set(INDEX.days.map((d) => d.date))].sort((a, b) => b.localeCompare(a));
-const targetDate = dateArg ? dateArg.slice('--date='.length) : dates[0];
+const targetDate = dateArg ? dateArg.slice('--date='.length) : beijingDateString();
 
 if (!targetDate) {
   console.error('❌ index.json 中没有可用日期');
@@ -34,7 +40,9 @@ if (!targetDate) {
 
 const entry = INDEX.days.find((d) => d.date === targetDate);
 if (!entry) {
-  console.error(`❌ index.json 中没有 ${targetDate}，请先运行 npm run news:new`);
+  console.error(
+    `❌ index.json 中没有 ${targetDate}，请先运行 npm run news:fetch（或 node scripts/fetch-news.mjs --date=${targetDate}）`
+  );
   process.exit(1);
 }
 
